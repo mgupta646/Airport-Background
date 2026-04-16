@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pixel Airport</title>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #000; }
+    canvas { display: block; image-rendering: pixelated; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ─────────────────────────────────────────────
+//  PIXEL AIRPORT  —  live background
+// ─────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+let W, H;
+
+// ── SCENE GEOMETRY (recalc on resize) ────────
+let GND,       // grass / ground top y
+    RWY_Y,     // runway centerline y
+    RWY_H,     // runway height px
+    TWY_Y,     // taxiway centerline y
+    APRON_Y,   // apron y
+    TERM_X, TERM_W, TERM_H, TERM_Y,
+    TOWER_X,
+    GATE_XS;   // array of 4 gate x positions
+
+function recalc() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  GND     = H * 0.64;
+  RWY_Y   = H * 0.72;
+  RWY_H   = Math.max(24, H * 0.034);
+  TWY_Y   = RWY_Y + RWY_H * 0.5 + 48;
+  APRON_Y = TWY_Y + 26;
+  TERM_X  = 30;
+  TERM_W  = Math.min(W * 0.30, 380);
+  TERM_H  = Math.max(55, H * 0.09);
+  TERM_Y  = APRON_Y - 4;
+  TOWER_X = TERM_X + TERM_W * 0.78;
+  GATE_XS = [0.05, 0.11, 0.17, 0.23].map(f => W * f);
+}
+recalc();
+window.addEventListener('resize', () => { recalc(); initBg(); });
+
+// ── LIVERIES ─────────────────────────────────
+const LIVERIES = [
+  { body:'#f2f2f2', stripe:'#1040a8', fin:'#0d348a', name:'BlueSky' },
+  { body:'#f5f5f5', stripe:'#bb1a1a', fin:'#991010', name:'RedLine' },
+  { body:'#f8f8f8', stripe:'#d86000', fin:'#b84e00', name:'Sunjet' },
+  { body:'#edfaed', stripe:'#1a8040', fin:'#136630', name:'GreenAir' },
+  { body:'#f2eeff', stripe:'#6020b0', fin:'#4a1890', name:'Violet' },
+  { body:'#fffbe0', stripe:'#b08000', fin:'#8a6000', name:'Golden' },
+  { body:'#f0f0f0', stripe:'#181818', fin:'#0a0a0a', name:'Midnight' },
+  { body:'#e8f8ff', stripe:'#007ab0', fin:'#005a88', name:'ArcticAir' },
+];
+
+// ── BACKGROUND ───────────────────────────────
+let clouds = [], bgBuildings = [];
+
+function initBg() {
+  clouds = [];
+  for (let i = 0; i < 10; i++) {
+    clouds.push({
+      x: Math.random() * W * 1.4,
+      y: 18 + Math.random() * GND * 0.52,
+      w: 60 + Math.random() * 140,
+      h: 28 + Math.random() * 46,
+      spd: 0.18 + Math.random() * 0.36,
+    });
+  }
+  // Distant city skyline buildings
+  bgBuildings = [];
+  for (let i = 0; i < Math.floor(W / 28); i++) {
+    bgBuildings.push({
+      x: i * 28 + Math.random() * 12,
+      h: 20 + Math.random() * 80,
+      w: 14 + Math.random() * 14,
+      lit: Math.random() > 0.4,
+    });
+  }
+}
+initBg();
+
+function drawBg() {
+  // Sky gradient
+  const sg = ctx.createLinearGradient(0, 0, 0, GND);
+  sg.addColorStop(0,   '#1a3d7c');
+  sg.addColorStop(0.5, '#3a78c8');
+  sg.addColorStop(1,   '#82c0f0');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, GND);
+
+  // Distant mountains
+  ctx.fillStyle = '#4a5888';
+  for (let i = 0; i < 10; i++) {
+    const mx  = ((i * 240 + 60) % (W + 480)) - 240;
+    const mh  = 55 + (i * 53) % 90;
+    ctx.beginPath();
+    ctx.moveTo(mx, GND);
+    ctx.lineTo(mx + 120, GND - mh);
+    ctx.lineTo(mx + 240, GND);
+    ctx.fill();
+    ctx.fillStyle = '#cce0f8';
+    ctx.beginPath();
+    ctx.moveTo(mx + 120, GND - mh);
+    ctx.lineTo(mx + 102, GND - mh + 24);
+    ctx.lineTo(mx + 138, GND - mh + 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = i % 2 === 0 ? '#4a5888' : '#525e92';
+  }
+
+  // City skyline (pixel buildings)
+  for (const b of bgBuildings) {
+    ctx.fillStyle = '#2a3048';
+    ctx.fillRect(b.x, GND - b.h, b.w, b.h);
+    // Windows
+    if (b.lit) {
+      ctx.fillStyle = 'rgba(255,235,140,0.55)';
+      for (let wy = GND - b.h + 4; wy < GND - 6; wy += 10) {
+        for (let wx = b.x + 3; wx < b.x + b.w - 3; wx += 7) {
+          if (Math.random() > 0.35) ctx.fillRect(wx, wy, 4, 5);
+        }
+      }
+    }
+  }
+
+  // Clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  for (const c of clouds) {
+    puffCloud(c.x, c.y, c.w, c.h);
+    c.x -= c.spd;
+    if (c.x + c.w < 0) { c.x = W + c.w + Math.random()*200; c.y = 18 + Math.random()*GND*0.52; }
+  }
+
+  // Ground (grass + dirt)
+  const gg = ctx.createLinearGradient(0, GND, 0, H);
+  gg.addColorStop(0,   '#3fa84c');
+  gg.addColorStop(0.06,'#359042');
+  gg.addColorStop(0.12,'#66441a');
+  gg.addColorStop(1,   '#4a2e10');
+  ctx.fillStyle = gg;
+  ctx.fillRect(0, GND, W, H - GND);
+}
+
+function puffCloud(x, y, w, h) {
+  ctx.beginPath();
+  ctx.ellipse(x+w*0.5,  y+h*0.65, w*0.50, h*0.40, 0,0,Math.PI*2);
+  ctx.ellipse(x+w*0.28, y+h*0.52, w*0.30, h*0.46, 0,0,Math.PI*2);
+  ctx.ellipse(x+w*0.72, y+h*0.52, w*0.27, h*0.40, 0,0,Math.PI*2);
+  ctx.fill();
+}
+
+// ── AIRPORT STRUCTURES ────────────────────────
+function drawAirport() {
+  drawGround();
+  drawRunway();
+  drawTaxiway();
+  drawApron();
+  drawTerminal();
+  drawTower();
+  drawRunwayLights();
+}
+
+function drawGround() {
+  // Grass around airport
+  ctx.fillStyle = '#2e7a38';
+  ctx.fillRect(0, GND, W, H - GND);
+  // Airport tarmac area
+  ctx.fillStyle = '#4a4a4a';
+  ctx.fillRect(0, RWY_Y - RWY_H*0.5 - 60, W, H - (RWY_Y - RWY_H*0.5 - 60));
+  // Grass infield
+  ctx.fillStyle = '#2e7a38';
+  ctx.fillRect(0, GND, W, RWY_Y - RWY_H*0.5 - 60 - GND);
+}
+
+function drawRunway() {
+  const ry = RWY_Y - RWY_H / 2;
+  // Runway surface
+  ctx.fillStyle = '#555';
+  ctx.fillRect(0, ry, W, RWY_H);
+  // Threshold stripes (left end)
+  ctx.fillStyle = '#e8e8e8';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(60 + i * 14, ry + 3, 8, RWY_H - 6);
+  }
+  // Threshold stripes (right end)
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(W - 158 + i * 14, ry + 3, 8, RWY_H - 6);
+  }
+  // Centerline dashes
+  ctx.fillStyle = '#e8e8e8';
+  const dashLen = 40, gapLen = 40;
+  const period   = dashLen + gapLen;
+  const startX   = 200;
+  for (let x = startX; x < W - 200; x += period) {
+    ctx.fillRect(x, RWY_Y - 2, dashLen, 4);
+  }
+  // Runway designation numbers (pixel blocks)
+  drawPixelNum(36, ry + 4, '27', 3);
+  drawPixelNum(W - 56, ry + 4, '09', 3);
+  // Edge lines
+  ctx.strokeStyle = '#c0c0c0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, ry, W - 2, RWY_H);
+}
+
+function drawTaxiway() {
+  const ty = TWY_Y - 10;
+  ctx.fillStyle = '#484848';
+  ctx.fillRect(0, ty, W, 20);
+  // Yellow centerline
+  ctx.fillStyle = '#e0c000';
+  const dashLen = 24, gap = 24;
+  for (let x = 0; x < W; x += dashLen + gap) {
+    ctx.fillRect(x, TWY_Y - 1, dashLen, 3);
+  }
+}
+
+function drawApron() {
+  ctx.fillStyle = '#505050';
+  ctx.fillRect(TERM_X, APRON_Y, TERM_W + 20, 56);
+  // Painted parking lines
+  ctx.strokeStyle = '#f0d000';
+  ctx.lineWidth   = 2;
+  ctx.setLineDash([6, 4]);
+  for (const gx of GATE_XS) {
+    ctx.beginPath();
+    ctx.moveTo(gx + 18, APRON_Y);
+    ctx.lineTo(gx + 18, APRON_Y + 56);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function drawTerminal() {
+  const tx = TERM_X, ty = TERM_Y, tw = TERM_W, th = TERM_H;
+  // Main terminal body
+  ctx.fillStyle = '#d8cfc4';
+  ctx.fillRect(tx, ty, tw, th);
+  // Roof
+  ctx.fillStyle = '#b8afa4';
+  ctx.fillRect(tx, ty, tw, 8);
+  // Terminal sign strip
+  ctx.fillStyle = '#1a3a6e';
+  ctx.fillRect(tx + 4, ty + 10, tw - 8, 16);
+  ctx.fillStyle = '#ffd700';
+  ctx.font = '7px "Press Start 2P", monospace';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PIXEL CITY INTL', tx + 10, ty + 18);
+  // Windows row
+  for (let i = 0; i < Math.floor((tw - 20) / 20); i++) {
+    ctx.fillStyle = '#a8d8f0';
+    ctx.fillRect(tx + 10 + i * 20, ty + 30, 14, 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillRect(tx + 11 + i * 20, ty + 31, 5, 6);
+  }
+  // Entrance
+  const ex = tx + tw * 0.38;
+  ctx.fillStyle = '#88a8b8';
+  ctx.fillRect(ex, ty + th - 26, 36, 26);
+  ctx.fillStyle = '#c0d8e4';
+  ctx.fillRect(ex + 2, ty + th - 24, 14, 24);
+  ctx.fillRect(ex + 20, ty + th - 24, 14, 24);
+  // Jetway arms
+  ctx.strokeStyle = '#909090';
+  ctx.lineWidth = 6;
+  ctx.setLineDash([4, 2]);
+  for (const gx of GATE_XS) {
+    ctx.beginPath();
+    ctx.moveTo(tx + (gx / TERM_W) * tw + 10, ty + th);
+    ctx.lineTo(gx + 18, APRON_Y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function drawTower() {
+  const tx   = TOWER_X;
+  const baseY = TERM_Y;
+  const towerH = Math.max(80, H * 0.13);
+  // Base
+  ctx.fillStyle = '#c8c0b8';
+  ctx.fillRect(tx - 14, baseY - 12, 28, 12);
+  // Shaft
+  ctx.fillStyle = '#d0ccc8';
+  ctx.fillRect(tx - 8, baseY - 12 - towerH + 24, 16, towerH - 24);
+  // Cab (wider top)
+  ctx.fillStyle = '#e8e0d8';
+  ctx.fillRect(tx - 18, baseY - towerH - 12, 36, 28);
+  // Cab windows (glass)
+  ctx.fillStyle = '#80d0f0';
+  ctx.fillRect(tx - 16, baseY - towerH - 10, 32, 20);
+  // Window reflections
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.fillRect(tx - 14, baseY - towerH - 8, 8, 6);
+  // Antenna
+  ctx.fillStyle = '#888';
+  ctx.fillRect(tx - 1, baseY - towerH - 30, 2, 20);
+  // Rotating beacon (flickers)
+  const beaconOn = Math.floor(Date.now() / 700) % 2 === 0;
+  if (beaconOn) {
+    ctx.fillStyle = '#ff2020';
+    ctx.beginPath();
+    ctx.arc(tx, baseY - towerH - 32, 4, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,30,30,0.3)';
+    ctx.beginPath();
+    ctx.arc(tx, baseY - towerH - 32, 9, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawRunwayLights() {
+  // Edge lights (yellow)
+  const ry1 = RWY_Y - RWY_H/2 - 3;
+  const ry2 = RWY_Y + RWY_H/2 + 3;
+  ctx.fillStyle = '#ffe000';
+  for (let x = 0; x < W; x += 50) {
+    ctx.beginPath(); ctx.arc(x, ry1, 3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, ry2, 3, 0, Math.PI*2); ctx.fill();
+  }
+  // PAPI lights near threshold
+  const papiColors = ['#ff3030','#ff3030','#ffffff','#ffffff'];
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = papiColors[i];
+    ctx.fillRect(W - 220 + i * 12, RWY_Y + RWY_H/2 + 8, 9, 6);
+  }
+  // Approach light bars (ALS)
+  ctx.fillStyle = '#ffffff';
+  for (let i = 1; i <= 5; i++) {
+    ctx.fillRect(W - 80 + i * 22, RWY_Y - 2, 14, 4);
+  }
+}
+
+// Tiny pixel number renderer
+function drawPixelNum(x, y, text, s) {
+  // 3x5 pixel font subset
+  const DIGITS = {
+    '0':[[1,0],[0,1],[0,1],[0,1],[1,0]],
+    '1':[[1,0],[1,0],[1,0],[1,0],[1,0]],
+    '2':[[1,0],[0,1],[1,0],[1,0],[1,1]],
+    '7':[[1,1],[0,1],[0,1],[0,1],[0,1]],
+    '9':[[1,1],[1,1],[1,1],[0,1],[1,1]],
+  };
+  ctx.fillStyle = '#fff';
+  let cx = x;
+  for (const ch of text) {
+    const rows = DIGITS[ch] || [];
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < 2; c++) {
+        if (rows[r][c]) ctx.fillRect(cx + c*s, y + r*s, s, s);
+      }
+    }
+    cx += 3 * s;
+  }
+}
+
+// ── AIRCRAFT DRAWING ─────────────────────────
+// All aircraft drawn at "unit" coords, scaled by s.
+// (0,0) = fuselage center. Nose points to +x (dir=1) or mirrored for dir=-1.
+
+function drawJet(x, y, dir, s, liv, tilt, wheelsDown, engineGlow) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt * dir);
+  if (dir < 0) ctx.scale(-1, 1);
+
+  // ── wings (drawn before fuselage) ──
+  ctx.fillStyle = '#c8c8cc';
+  // Main wings (swept)
+  ctx.beginPath();
+  ctx.moveTo(-6*s, -7*s); ctx.lineTo(16*s, -7*s);
+  ctx.lineTo(24*s, -28*s); ctx.lineTo(-20*s, -26*s);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-6*s, 7*s); ctx.lineTo(16*s, 7*s);
+  ctx.lineTo(24*s, 28*s); ctx.lineTo(-20*s, 26*s);
+  ctx.closePath(); ctx.fill();
+  // Wing tip fences
+  ctx.fillStyle = '#aaa';
+  ctx.fillRect(22*s, -30*s, 3*s, 5*s);
+  ctx.fillRect(22*s, 25*s, 3*s, 5*s);
+
+  // ── h-stabs ──
+  ctx.fillStyle = '#c4c4c8';
+  ctx.beginPath();
+  ctx.moveTo(-48*s,-7*s); ctx.lineTo(-22*s,-7*s);
+  ctx.lineTo(-18*s,-20*s); ctx.lineTo(-46*s,-19*s);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-48*s, 7*s); ctx.lineTo(-22*s, 7*s);
+  ctx.lineTo(-18*s, 20*s); ctx.lineTo(-46*s, 19*s);
+  ctx.closePath(); ctx.fill();
+
+  // ── vertical fin ──
+  ctx.fillStyle = liv.fin;
+  ctx.beginPath();
+  ctx.moveTo(-50*s,-7*s); ctx.lineTo(-44*s,-7*s);
+  ctx.lineTo(-32*s,-32*s); ctx.lineTo(-50*s,-30*s);
+  ctx.closePath(); ctx.fill();
+
+  // ── engine pods ──
+  ctx.fillStyle = '#666';
+  ctx.fillRect(-14*s, 28*s, 24*s, 9*s);
+  ctx.fillStyle = '#444';
+  ctx.beginPath(); ctx.ellipse(-14*s, 32*s, 5*s, 5*s, 0, 0, Math.PI*2); ctx.fill();
+  if (engineGlow) {
+    const eg = ctx.createRadialGradient(10*s,32*s,0, 10*s,32*s, 7*s);
+    eg.addColorStop(0, 'rgba(255,160,40,0.9)');
+    eg.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.arc(10*s, 32*s, 7*s, 0, Math.PI*2); ctx.fill();
+  }
+  // mirror for upper side (second engine)
+  ctx.fillStyle = '#666';
+  ctx.fillRect(-14*s, -37*s, 24*s, 9*s);
+  ctx.fillStyle = '#444';
+  ctx.beginPath(); ctx.ellipse(-14*s, -32*s, 5*s, 5*s, 0, 0, Math.PI*2); ctx.fill();
+  if (engineGlow) {
+    const eg2 = ctx.createRadialGradient(10*s,-32*s,0, 10*s,-32*s, 7*s);
+    eg2.addColorStop(0, 'rgba(255,160,40,0.9)');
+    eg2.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = eg2;
+    ctx.beginPath(); ctx.arc(10*s, -32*s, 7*s, 0, Math.PI*2); ctx.fill();
+  }
+
+  // ── fuselage ──
+  ctx.fillStyle = liv.body;
+  ctx.fillRect(-50*s, -7*s, 100*s, 14*s);
+  // Nose
+  ctx.beginPath();
+  ctx.moveTo(50*s,-7*s); ctx.lineTo(67*s,0); ctx.lineTo(50*s,7*s);
+  ctx.closePath(); ctx.fill();
+  // Tail cap
+  ctx.fillStyle = '#ddd';
+  ctx.fillRect(-52*s,-6*s, 5*s, 12*s);
+
+  // ── color stripe ──
+  ctx.fillStyle = liv.stripe;
+  ctx.fillRect(-50*s,-2*s, 100*s, 4*s);
+  ctx.beginPath();
+  ctx.moveTo(50*s,-2*s); ctx.lineTo(61*s,0); ctx.lineTo(50*s,2*s);
+  ctx.closePath(); ctx.fill();
+  // Tail livery block
+  ctx.fillRect(-50*s,-7*s, 14*s, 7*s);
+
+  // ── windows ──
+  ctx.fillStyle = '#b8e0f8';
+  for (let i = 0; i < 10; i++) {
+    ctx.fillRect((-36 + i*9)*s, -5*s, 6*s, 8*s);
+  }
+  // ── cockpit ──
+  ctx.fillStyle = '#90cce8';
+  ctx.fillRect(40*s,-5*s, 10*s, 8*s);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(41*s,-4*s, 4*s, 3*s);
+
+  // ── landing gear ──
+  if (wheelsDown) {
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-4*s, 7*s, 4*s, 12*s);
+    ctx.fillRect(-9*s, 17*s, 14*s, 4*s);
+    ctx.beginPath(); ctx.arc(-4*s, 21*s, 6*s,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc( 5*s, 21*s, 6*s,0,Math.PI*2); ctx.fill();
+    // Nose gear
+    ctx.fillRect(46*s, 5*s, 3*s, 9*s);
+    ctx.beginPath(); ctx.arc(47*s, 16*s, 5*s,0,Math.PI*2); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawProp(x, y, dir, s, liv, tilt, wheelsDown, propAngle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt * dir);
+  if (dir < 0) ctx.scale(-1, 1);
+
+  // ── wings ──
+  ctx.fillStyle = '#c8c8c4';
+  ctx.fillRect(-6*s, -24*s, 18*s, 17*s);
+  ctx.fillRect(-6*s,  7*s,  18*s, 17*s);
+
+  // ── h-stabs ──
+  ctx.fillStyle = '#c0c0bc';
+  ctx.fillRect(-30*s,-17*s, 16*s, 10*s);
+  ctx.fillRect(-30*s,  7*s,  16*s, 10*s);
+
+  // ── vertical fin ──
+  ctx.fillStyle = liv.fin;
+  ctx.fillRect(-30*s,-28*s, 9*s, 21*s);
+
+  // ── engine cowl ──
+  ctx.fillStyle = '#787878';
+  ctx.fillRect(24*s,-7*s, 16*s, 14*s);
+  ctx.fillStyle = '#444';
+  ctx.fillRect(38*s,-5*s, 6*s, 10*s);
+
+  // ── fuselage ──
+  ctx.fillStyle = liv.body;
+  ctx.fillRect(-30*s,-7*s, 54*s, 14*s);
+  ctx.beginPath();
+  ctx.moveTo(24*s,-7*s); ctx.lineTo(38*s,0); ctx.lineTo(24*s,7*s);
+  ctx.closePath(); ctx.fill();
+
+  // ── stripe ──
+  ctx.fillStyle = liv.stripe;
+  ctx.fillRect(-28*s,-2*s, 52*s, 4*s);
+  ctx.beginPath();
+  ctx.moveTo(24*s,-2*s); ctx.lineTo(34*s,0); ctx.lineTo(24*s,2*s);
+  ctx.closePath(); ctx.fill();
+
+  // ── windows ──
+  ctx.fillStyle = '#b0d8f8';
+  for (let i = 0; i < 5; i++) {
+    ctx.fillRect((-18 + i*8)*s,-4*s, 5*s, 7*s);
+  }
+  ctx.fillStyle = '#88c0e0';
+  ctx.fillRect(16*s,-5*s, 8*s, 8*s);
+
+  // ── propeller ──
+  ctx.save();
+  ctx.translate(40*s, 0);
+  ctx.rotate(propAngle);
+  ctx.fillStyle = 'rgba(50,50,50,0.85)';
+  ctx.fillRect(-2*s,-20*s, 4*s, 40*s);
+  ctx.fillRect(-20*s,-2*s, 40*s, 4*s);
+  ctx.fillStyle = liv.stripe;
+  ctx.beginPath(); ctx.arc(0, 0, 3*s, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // ── wheels ──
+  if (wheelsDown) {
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-3*s, 7*s, 3*s, 10*s);
+    ctx.beginPath(); ctx.arc(-1.5*s,18*s, 5*s,0,Math.PI*2); ctx.fill();
+    ctx.fillRect(10*s, 7*s, 3*s, 10*s);
+    ctx.beginPath(); ctx.arc(11.5*s,18*s, 5*s,0,Math.PI*2); ctx.fill();
+    ctx.fillRect(32*s, 5*s, 3*s, 8*s);
+    ctx.beginPath(); ctx.arc(33*s,14*s, 4*s,0,Math.PI*2); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+// ── CONTRAILS ────────────────────────────────
+const contrails = [];
+
+function addContrail(x, y, active) {
+  if (!active) return;
+  if (contrails.length < 300) {
+    contrails.push({ x, y, life: 1, size: 4 + Math.random()*4 });
+  }
+}
+
+function drawContrails() {
+  for (let i = contrails.length - 1; i >= 0; i--) {
+    const c = contrails[i];
+    ctx.globalAlpha = c.life * 0.4;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(c.x - c.size/2, c.y - c.size/2, c.size, c.size);
+    c.life  -= 0.006;
+    c.size  += 0.08;
+    if (c.life <= 0) contrails.splice(i, 1);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ── AIRCRAFT STATE MACHINE ────────────────────
+/*  States:
+    approach  → flare → rollout → vacate → taxi_in → parked
+    parked    → pushback → taxi_out → lineup → takeoff → climb → cruise
+    cruise  (fly-through with no landing)
+*/
+let aircraft  = [];
+let rwyOccupied = false;
+let spawnTimer  = 0;
+let nextId      = 0;
+let gateOccupied = [false, false, false, false];
+
+const CRUISE_ALT = () => H * 0.18 + Math.random() * H * 0.18;
+const GLIDE_SLOPE_ANGLE = 0.052; // ~3 degrees
+
+function pickLivery() { return LIVERIES[Math.floor(Math.random() * LIVERIES.length)]; }
+function pickScale()  { return 0.7 + Math.random() * 0.25; }
+
+function spawnAircraft() {
+  const roll = Math.random();
+  const liv  = pickLivery();
+  const sc   = pickScale();
+  const isCruise = roll < 0.28;
+
+  if (isCruise) {
+    // Pure fly-through
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const alt  = CRUISE_ALT();
+    aircraft.push({
+      id: nextId++, type: Math.random() < 0.7 ? 'jet' : 'prop',
+      liv, sc, dir,
+      x: dir > 0 ? -120 : W + 120, y: alt,
+      vx: dir * (2 + Math.random() * 1.5), vy: 0,
+      state: 'cruise',
+      tilt: 0, propAngle: 0, gate: -1,
+      contrailTimer: 0,
+    });
+    return;
+  }
+
+  // Inbound landing
+  const freeGateIdx = gateOccupied.findIndex(g => !g);
+  if (freeGateIdx < 0) return;
+  if (rwyOccupied)     return;
+
+  const landLeft = Math.random() < 0.5; // land heading left or right
+  const dir      = landLeft ? -1 : 1;
+  // Approach from opposite side
+  const startX   = dir > 0 ? -W * 0.25 : W * 1.25;
+  const startY   = H * 0.22 + Math.random() * H * 0.1;
+  // Target threshold x
+  const threshX  = dir > 0 ? W * 0.88 : W * 0.12;
+  const dist     = Math.abs(threshX - startX);
+  const speed    = 3.2 + Math.random() * 1.2;
+  const vx       = dir * speed;
+  const vy       = (RWY_Y - startY) / (dist / speed); // descent rate
+
+  rwyOccupied = true;
+  gateOccupied[freeGateIdx] = true;
+
+  aircraft.push({
+    id: nextId++, type: Math.random() < 0.75 ? 'jet' : 'prop',
+    liv, sc, dir,
+    x: startX, y: startY,
+    vx, vy,
+    state: 'approach',
+    tilt: 0, propAngle: 0,
+    gate: freeGateIdx,
+    threshX,
+    contrailTimer: 0,
+    stateTimer: 0,
+  });
+}
+
+function updateAircraft(a) {
+  a.stateTimer = (a.stateTimer || 0) + 1;
+  const jetWidth = 67 * a.sc; // nose to center
+  const gateX    = GATE_XS[a.gate] + 18;
+
+  switch (a.state) {
+
+    case 'cruise':
+      a.x += a.vx;
+      a.contrailTimer++;
+      if (a.contrailTimer % 3 === 0 && a.y < H * 0.5) addContrail(a.x, a.y, true);
+      if (a.x > W + 200 || a.x < -200) a.state = 'done';
+      break;
+
+    case 'approach':
+      a.x += a.vx; a.y += a.vy;
+      a.tilt = -Math.atan2(Math.abs(a.vy), Math.abs(a.vx)) * 0.6;
+      if (a.y >= RWY_Y - 4) { a.y = RWY_Y; a.state = 'flare'; a.stateTimer = 0; }
+      break;
+
+    case 'flare':
+      a.x += a.vx * 0.88; a.y = RWY_Y;
+      a.tilt = Math.max(0, a.tilt + 0.008) * 0.92;
+      if (a.stateTimer > 22) { a.state = 'rollout'; a.stateTimer = 0; }
+      break;
+
+    case 'rollout':
+      a.vx *= 0.955;
+      a.x  += a.vx; a.y = RWY_Y;
+      a.tilt = 0;
+      if (Math.abs(a.vx) < 1.0) { a.state = 'vacate'; a.stateTimer = 0; }
+      break;
+
+    case 'vacate':
+      // Gently move toward taxiway
+      a.vx = a.dir * 1.5;
+      a.vy = (TWY_Y - a.y) * 0.12;
+      a.x += a.vx; a.y += a.vy;
+      if (Math.abs(a.y - TWY_Y) < 3) { a.y = TWY_Y; a.state = 'taxi_in'; a.stateTimer = 0; rwyOccupied = false; }
+      break;
+
+    case 'taxi_in':
+      // Move toward gate
+      a.vy = (APRON_Y - a.y) * 0.1;
+      a.y += a.vy;
+      a.vx = (gateX - a.x > 0 ? 1 : -1) * 1.2;
+      a.x += a.vx;
+      a.dir = gateX > a.x ? 1 : -1;
+      if (Math.abs(a.x - gateX) < 4 && Math.abs(a.y - APRON_Y) < 4) {
+        a.x = gateX; a.y = APRON_Y; a.vx = 0; a.vy = 0;
+        a.state = 'parked'; a.stateTimer = 0;
+      }
+      break;
+
+    case 'parked':
+      a.propAngle += 0.04; // slow spin down
+      if (a.stateTimer > 300 + Math.random() * 200) {
+        a.state = 'pushback'; a.stateTimer = 0;
+        a.vx = 0; a.vy = 0;
+      }
+      break;
+
+    case 'pushback':
+      // Move backward (nose was dir, push opposite)
+      a.vx = -a.dir * 1.0;
+      a.vy = (TWY_Y - a.y) * 0.1;
+      a.x += a.vx; a.y += a.vy;
+      if (Math.abs(a.y - TWY_Y) < 3 && a.stateTimer > 50) {
+        a.y = TWY_Y; a.state = 'taxi_out'; a.stateTimer = 0;
+        // Decide which end of runway to depart from
+        a.rwyEnd = a.dir > 0 ? W * 0.10 : W * 0.90;
+        a.dir = a.rwyEnd < W/2 ? -1 : 1; // heading toward runway end
+        gateOccupied[a.gate] = false;
+      }
+      break;
+
+    case 'taxi_out': {
+      const targetX = a.rwyEnd || (a.dir > 0 ? W * 0.1 : W * 0.9);
+      a.vx = (targetX - a.x > 0 ? 1 : -1) * 1.4;
+      a.x += a.vx;
+      a.y = TWY_Y;
+      if (Math.abs(a.x - targetX) < 8) {
+        a.x = targetX; a.state = 'lineup'; a.stateTimer = 0;
+        if (!rwyOccupied) rwyOccupied = true;
+      }
+      break;
+    }
+
+    case 'lineup':
+      // Move onto runway center
+      a.vy = (RWY_Y - a.y) * 0.12;
+      a.y += a.vy;
+      if (Math.abs(a.y - RWY_Y) < 3 && a.stateTimer > 30) {
+        a.y = RWY_Y; a.state = 'takeoff'; a.stateTimer = 0; a.vx = 0;
+      }
+      break;
+
+    case 'takeoff':
+      a.vx += a.dir * 0.22;
+      a.x  += a.vx; a.y = RWY_Y;
+      a.propAngle += 0.25;
+      if (Math.abs(a.vx) > 4.5) {
+        a.tilt = -a.dir * 0.16;
+        if (Math.abs(a.vx) > 5.5) {
+          a.vy = -Math.abs(a.vx) * 0.35;
+          a.state = 'climb'; a.stateTimer = 0;
+          rwyOccupied = false;
+        }
+      }
+      break;
+
+    case 'climb':
+      a.vx += a.dir * 0.06;
+      a.x  += a.vx; a.y += a.vy;
+      a.vy  = Math.max(a.vy - 0.04, -5.5);
+      a.tilt = -a.dir * 0.18;
+      a.propAngle += 0.3;
+      a.contrailTimer++;
+      if (a.contrailTimer % 4 === 0 && a.y < RWY_Y - 80) addContrail(a.x, a.y, true);
+      if (a.y < -80 || a.x > W + 200 || a.x < -200) a.state = 'done';
+      break;
+  }
+}
+
+function renderAircraft(a) {
+  const onGround   = ['rollout','vacate','taxi_in','parked','pushback','taxi_out','lineup','takeoff','flare'].includes(a.state);
+  const engineGlow = ['takeoff','climb','cruise','approach'].includes(a.state) && a.type === 'jet';
+  const propSpin   = a.type === 'prop' ? a.propAngle : 0;
+
+  if (a.type === 'jet') {
+    drawJet(a.x, a.y, a.dir, a.sc, a.liv, a.tilt, onGround, engineGlow);
+  } else {
+    drawProp(a.x, a.y, a.dir, a.sc, a.liv, a.tilt, onGround, propSpin);
+  }
+
+  // Drop shadow on ground
+  if (onGround) {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(a.x, a.y + 22 * a.sc, 50*a.sc, 6*a.sc, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ── LABEL OVERLAY ─────────────────────────────
+function drawLabel() {
+  const fSz = Math.max(8, Math.min(12, W / 100));
+  ctx.font = `${fSz}px "Press Start 2P", monospace`;
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillText('PIXEL CITY INTL  ✈', 16+1, H-11);
+  ctx.fillStyle = '#ffd700';
+  ctx.fillText('PIXEL CITY INTL  ✈', 16, H-12);
+  // Aircraft count
+  const active = aircraft.filter(a => a.state !== 'done').length;
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = `${fSz * 0.75}px "Press Start 2P", monospace`;
+  ctx.fillText(`TRAFFIC: ${active}`, 16, H - 12 - fSz - 4);
+}
+
+// ── MAIN LOOP ─────────────────────────────────
+let frameCount = 0;
+
+function loop() {
+  ctx.clearRect(0, 0, W, H);
+
+  drawBg();
+  drawContrails();
+  drawAirport();
+
+  // Spawn
+  spawnTimer++;
+  const interval = aircraft.length < 3 ? 100 : 220 + Math.random() * 80;
+  if (spawnTimer > interval) { spawnAircraft(); spawnTimer = 0; }
+
+  // Update + cull
+  for (let i = aircraft.length - 1; i >= 0; i--) {
+    updateAircraft(aircraft[i]);
+    if (aircraft[i].state === 'done') {
+      if (aircraft[i].gate >= 0) gateOccupied[aircraft[i].gate] = false;
+      aircraft.splice(i, 1);
+    }
+  }
+
+  // Sort by y so lower aircraft render on top
+  aircraft.sort((a, b) => a.y - b.y);
+
+  // Render aircraft behind terminal first, then terminal, then aircraft in front
+  for (const a of aircraft) {
+    if (a.y < TERM_Y) renderAircraft(a);
+  }
+  drawTerminal();
+  drawTower();
+  for (const a of aircraft) {
+    if (a.y >= TERM_Y) renderAircraft(a);
+  }
+
+  drawLabel();
+  frameCount++;
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
